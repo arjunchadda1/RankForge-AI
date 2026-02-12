@@ -1,0 +1,349 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  EDITOR
+}
+
+enum OrganizationMemberStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+enum KeywordStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum SerpSource {
+  GOOGLE_CSE
+}
+
+enum ContentBriefStatus {
+  GENERATED
+  FAILED
+}
+
+enum ArticleStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model User {
+  id              String               @id @default(cuid())
+  email           String               @unique
+  passwordHash    String
+  name            String
+  isPlatformAdmin Boolean              @default(false)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
+  memberships     OrganizationMember[]
+  ownedOrgs       Organization[]       @relation("OrganizationOwner")
+  invitedMembers  OrganizationMember[] @relation("OrganizationInviter")
+  refreshTokens   RefreshToken[]
+  aiUsageLogs     AIUsageLog[]
+  contentBriefs   ContentBrief[]       @relation("BriefCreator")
+  articles        Article[]            @relation("ArticleAuthor")
+  createdProjects Project[]
+  createdKeywords Keyword[]
+
+  @@index([deletedAt])
+}
+
+model Organization {
+  id           String               @id @default(cuid())
+  name         String
+  slug         String               @unique
+  ownerId      String
+  owner        User                 @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members      OrganizationMember[]
+  subscriptions Subscription[]
+  projects     Project[]
+  keywords     Keyword[]
+  serpResults  SerpResult[]
+  briefs       ContentBrief[]
+  articles     Article[]
+  scores       ContentScore[]
+  aiUsageLogs  AIUsageLog[]
+  internalLinks InternalLink[]
+  refreshTokens RefreshToken[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  deletedAt    DateTime?
+
+  @@index([ownerId])
+  @@index([deletedAt])
+}
+
+model OrganizationMember {
+  id             String                   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           Role
+  status         OrganizationMemberStatus @default(ACTIVE)
+  invitedById    String?
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy      User?                    @relation("OrganizationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  deletedAt      DateTime?
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, role])
+  @@index([userId, role])
+  @@index([deletedAt])
+}
+
+model Plan {
+  id               String         @id @default(cuid())
+  code             String         @unique
+  name             String
+  tier             PlanTier
+  stripePriceId    String?        @unique
+  priceMonthlyCents Int
+  aiTokenLimit     Int
+  projectLimit     Int
+  keywordLimit     Int
+  overageRateCents Int?
+  subscriptions    Subscription[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  organizationId       String
+  planId               String
+  stripeCustomerId     String?
+  stripeSubscriptionId String?            @unique
+  status               SubscriptionStatus @default(INCOMPLETE)
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  organization         Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                 Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  deletedAt            DateTime?
+
+  @@index([organizationId, status])
+  @@index([planId])
+  @@index([deletedAt])
+}
+
+model Project {
+  id            String         @id @default(cuid())
+  organizationId String
+  createdById   String
+  name          String
+  description   String?
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy     User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  keywords      Keyword[]
+  internalLinks InternalLink[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deletedAt     DateTime?
+
+  @@unique([organizationId, name])
+  @@index([organizationId, createdAt])
+  @@index([deletedAt])
+}
+
+model Keyword {
+  id             String        @id @default(cuid())
+  organizationId String
+  projectId      String
+  createdById    String
+  value          String
+  locale         String        @default("en-US")
+  status         KeywordStatus @default(PENDING)
+  searchVolume   Int?
+  difficulty     Float?
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy      User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  serpResults    SerpResult[]
+  contentBriefs  ContentBrief[]
+  articles       Article[]
+  scores         ContentScore[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  @@unique([projectId, value])
+  @@index([organizationId, status])
+  @@index([organizationId, value])
+  @@index([deletedAt])
+}
+
+model SerpResult {
+  id             String       @id @default(cuid())
+  organizationId String
+  keywordId      String
+  source         SerpSource   @default(GOOGLE_CSE)
+  rank           Int
+  title          String
+  url            String
+  snippet        String?
+  wordCount      Int?
+  headings       Json?
+  fetchedAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  keyword        Keyword      @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@unique([keywordId, rank, source])
+  @@index([organizationId, keywordId])
+  @@index([organizationId, fetchedAt])
+}
+
+model ContentBrief {
+  id               String             @id @default(cuid())
+  organizationId   String
+  keywordId        String
+  generatedById    String?
+  status           ContentBriefStatus @default(GENERATED)
+  model            String
+  promptTokens     Int                @default(0)
+  completionTokens Int                @default(0)
+  outline          Json
+  meta             Json?
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  keyword          Keyword            @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+  generatedBy      User?              @relation("BriefCreator", fields: [generatedById], references: [id], onDelete: SetNull)
+  article          Article?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  deletedAt        DateTime?
+
+  @@index([organizationId, keywordId])
+  @@index([deletedAt])
+}
+
+model Article {
+  id               String        @id @default(cuid())
+  organizationId   String
+  keywordId        String
+  briefId          String?       @unique
+  authorId         String?
+  title            String
+  content          String        @db.Text
+  status           ArticleStatus @default(DRAFT)
+  model            String?
+  promptTokens     Int           @default(0)
+  completionTokens Int           @default(0)
+  publishedAt      DateTime?
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  keyword          Keyword       @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+  brief            ContentBrief? @relation(fields: [briefId], references: [id], onDelete: SetNull)
+  author           User?         @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  scores           ContentScore[]
+  internalLinks    InternalLink[] @relation("ArticleInternalLinks")
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  @@index([organizationId, keywordId])
+  @@index([organizationId, status])
+  @@index([deletedAt])
+}
+
+model ContentScore {
+  id             String       @id @default(cuid())
+  organizationId String
+  keywordId      String
+  articleId      String       @unique
+  readability    Int
+  seo            Int
+  structure      Int
+  overall        Float
+  suggestions    Json
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  keyword        Keyword      @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+  article        Article      @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, keywordId])
+  @@index([organizationId, articleId])
+}
+
+model AIUsageLog {
+  id               String       @id @default(cuid())
+  organizationId   String
+  userId           String?
+  module           String
+  model            String
+  promptTokens     Int          @default(0)
+  completionTokens Int          @default(0)
+  totalTokens      Int
+  estimatedCostUsd Decimal      @db.Decimal(10, 4)
+  requestId        String?
+  metadata         Json?
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user             User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, module])
+  @@index([requestId])
+}
+
+model InternalLink {
+  id              String       @id @default(cuid())
+  organizationId  String
+  projectId       String
+  sourceArticleId String?
+  targetUrl       String
+  anchorText      String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceArticle   Article?     @relation("ArticleInternalLinks", fields: [sourceArticleId], references: [id], onDelete: SetNull)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([organizationId, projectId])
+}
+
+model RefreshToken {
+  id             String       @id @default(cuid())
+  userId         String
+  organizationId String
+  tokenHash      String
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@index([userId, organizationId])
+  @@index([expiresAt])
+}
