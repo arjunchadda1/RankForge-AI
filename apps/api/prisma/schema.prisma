@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum Role {
@@ -71,6 +70,8 @@ model User {
   aiUsageLogs     AIUsageLog[]
   contentBriefs   ContentBrief[]       @relation("BriefCreator")
   articles        Article[]            @relation("ArticleAuthor")
+  createdProjects Project[]
+  createdKeywords Keyword[]
 
   @@index([deletedAt])
 }

@@ -108,6 +108,8 @@ export class StripeService {
       return;
     }
 
+    const period = this.extractSubscriptionPeriod(subscription);
+
     await this.prisma.subscription.upsert({
       where: {
         stripeSubscriptionId
@@ -117,8 +119,8 @@ export class StripeService {
         planId: plan.id,
         stripeCustomerId,
         status: this.mapStripeStatus(subscription.status),
-        currentPeriodStart: new Date(subscription.current_period_start * 1000),
-        currentPeriodEnd: new Date(subscription.current_period_end * 1000),
+        currentPeriodStart: period.currentPeriodStart,
+        currentPeriodEnd: period.currentPeriodEnd,
         cancelAtPeriodEnd: subscription.cancel_at_period_end,
         deletedAt: null
       },
@@ -128,8 +130,8 @@ export class StripeService {
         stripeCustomerId,
         stripeSubscriptionId,
         status: this.mapStripeStatus(subscription.status),
-        currentPeriodStart: new Date(subscription.current_period_start * 1000),
-        currentPeriodEnd: new Date(subscription.current_period_end * 1000),
+        currentPeriodStart: period.currentPeriodStart,
+        currentPeriodEnd: period.currentPeriodEnd,
         cancelAtPeriodEnd: subscription.cancel_at_period_end
       }
     });
@@ -146,14 +148,16 @@ export class StripeService {
       return;
     }
 
+    const period = this.extractSubscriptionPeriod(subscription);
+
     await this.prisma.subscription.update({
       where: {
         id: existing.id
       },
       data: {
         status: this.mapStripeStatus(subscription.status),
-        currentPeriodStart: new Date(subscription.current_period_start * 1000),
-        currentPeriodEnd: new Date(subscription.current_period_end * 1000),
+        currentPeriodStart: period.currentPeriodStart,
+        currentPeriodEnd: period.currentPeriodEnd,
         cancelAtPeriodEnd: subscription.cancel_at_period_end,
         deletedAt: subscription.status === "canceled" ? new Date() : null
       }
@@ -176,6 +180,16 @@ export class StripeService {
       default:
         return SubscriptionStatus.INCOMPLETE;
     }
+  }
+
+  private extractSubscriptionPeriod(subscription: Stripe.Subscription | Stripe.Response<Stripe.Subscription>) {
+    const raw = subscription as unknown as Record<string, unknown>;
+    const startRaw = raw.current_period_start;
+    const endRaw = raw.current_period_end;
+    return {
+      currentPeriodStart: typeof startRaw === "number" ? new Date(startRaw * 1000) : null,
+      currentPeriodEnd: typeof endRaw === "number" ? new Date(endRaw * 1000) : null
+    };
   }
 
   private async getOrCreateCustomer(organizationId: string) {

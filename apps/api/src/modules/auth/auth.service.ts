@@ -1,9 +1,8 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { Role } from "@prisma/client";
+import { OrganizationMemberStatus, Role } from "@prisma/client";
 import * as bcrypt from "bcrypt";
-import ms from "ms";
 
 import { PrismaService } from "../../database/prisma.service";
 import { UsersService } from "../users/users.service";
@@ -12,13 +11,13 @@ import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { JwtPayload } from "./interfaces/jwt-payload.interface";
 
-interface AuthTokenSet {
+export interface AuthTokenSet {
   accessToken: string;
   refreshToken: string;
   organizationId: string;
 }
 
-interface AuthenticatedIdentity {
+export interface AuthenticatedIdentity {
   userId: string;
   email: string;
   organizationId: string;
@@ -135,7 +134,7 @@ export class AuthService {
     const membership = await this.prisma.organizationMember.findFirst({
       where: {
         userId: user.id,
-        status: "ACTIVE",
+        status: OrganizationMemberStatus.ACTIVE,
         deletedAt: null,
         organization: {
           deletedAt: null
@@ -166,19 +165,21 @@ export class AuthService {
       role: identity.role
     };
 
+    const accessTtlMs = this.parseDurationMs(this.configService.getOrThrow<string>("JWT_ACCESS_TTL"));
+    const refreshTtlMs = this.parseDurationMs(this.configService.getOrThrow<string>("JWT_REFRESH_TTL"));
+
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(jwtPayload, {
         secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
-        expiresIn: this.configService.getOrThrow<string>("JWT_ACCESS_TTL")
+        expiresIn: Math.floor(accessTtlMs / 1000)
       }),
       this.jwtService.signAsync(jwtPayload, {
         secret: this.configService.getOrThrow<string>("JWT_REFRESH_SECRET"),
-        expiresIn: this.configService.getOrThrow<string>("JWT_REFRESH_TTL")
+        expiresIn: Math.floor(refreshTtlMs / 1000)
       })
     ]);
 
     const refreshTokenHash = await bcrypt.hash(refreshToken, 12);
-    const refreshTtlMs = ms(this.configService.getOrThrow<string>("JWT_REFRESH_TTL"));
     await this.prisma.refreshToken.create({
       data: {
         userId: identity.userId,
@@ -206,5 +207,25 @@ export class AuthService {
       }
     }
     return null;
+  }
+
+  private parseDurationMs(value: string): number {
+    const normalized = value.trim().toLowerCase();
+    const match = normalized.match(/^(\d+)(ms|s|m|h|d)$/);
+    if (!match) {
+      throw new Error(`Invalid duration format: ${value}`);
+    }
+
+    const amount = Number(match[1]);
+    const unit = match[2];
+    const multipliers: Record<string, number> = {
+      ms: 1,
+      s: 1000,
+      m: 60 * 1000,
+      h: 60 * 60 * 1000,
+      d: 24 * 60 * 60 * 1000
+    };
+
+    return amount * multipliers[unit];
   }
 }

@@ -1,27 +1,38 @@
-import { INestApplication, Injectable, OnModuleInit } from "@nestjs/common";
+import { INestApplication, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { ConfigService } from "@nestjs/config";
 import { PrismaClient } from "@prisma/client";
+import { Pool } from "pg";
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  private readonly pool: Pool;
+
   constructor(private readonly configService: ConfigService) {
+    const connectionString = configService.getOrThrow<string>("DATABASE_URL");
+    const pool = new Pool({
+      connectionString
+    });
+    const adapter = new PrismaPg(pool);
+
     super({
-      datasources: {
-        db: {
-          url: configService.getOrThrow<string>("DATABASE_URL")
-        }
-      },
+      adapter,
       log: ["error", "warn"]
     });
+
+    this.pool = pool;
   }
 
   async onModuleInit() {
     await this.$connect();
   }
 
-  async enableShutdownHooks(app: INestApplication) {
-    this.$on("beforeExit", async () => {
-      await app.close();
-    });
+  async onModuleDestroy() {
+    await this.$disconnect();
+    await this.pool.end();
+  }
+
+  async enableShutdownHooks(_app: INestApplication) {
+    return;
   }
 }
