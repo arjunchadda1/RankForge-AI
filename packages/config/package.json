@@ -1,0 +1,10 @@
+{
+  "name": "@rankforge/config",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "echo \"Config package does not require build\"",
+    "typecheck": "echo \"Config package does not require typecheck\"",
+    "lint": "echo \"Config package does not require lint\""
+  }
+}
